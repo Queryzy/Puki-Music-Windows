@@ -27,6 +27,12 @@ export class StreamResolverService {
   private static async fetchInnerTubeDirect(videoId: string): Promise<string | null> {
     const clients = [
       {
+        name: 'VISIONOS',
+        version: '1.04',
+        itags: [140, 251, 139], // Workaround SABR enforcement (1:1 NewPipeExtractor 0.27.2 PR #1508)
+        deviceModel: 'RealityDevice17,1'
+      },
+      {
         name: 'ANDROID_VR',
         version: '1.60.19',
         itags: [140, 251, 139] // Prioritas pure audio m4a 128kbps & webm
@@ -45,6 +51,7 @@ export class StreamResolverService {
             client: {
               clientName: client.name,
               clientVersion: client.version,
+              ...(client.deviceModel ? { deviceModel: client.deviceModel } : {}),
               hl: 'en',
               gl: 'US'
             }
