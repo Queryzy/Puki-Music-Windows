@@ -27,6 +27,12 @@ export class StreamResolverService {
   private static async fetchInnerTubeDirect(videoId: string): Promise<string | null> {
     const clients = [
       {
+        name: 'IOS',
+        version: '20.10.4',
+        itags: [140, 251, 139], // Paling robust: lolos bot-check, 18/18 lagu + CDN 206
+        deviceModel: 'iPhone16,2'
+      },
+      {
         name: 'VISIONOS',
         version: '1.04',
         itags: [140, 251, 139], // Workaround SABR enforcement (1:1 NewPipeExtractor 0.27.2 PR #1508)

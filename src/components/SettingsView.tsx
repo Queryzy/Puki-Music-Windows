@@ -394,6 +394,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         <div className="space-y-2 text-xs">
+          {/* v1.0.11 */}
+          <div className="rounded-2xl border border-white/5 bg-white/[0.01] overflow-hidden transition">
+            <button
+              onClick={() => toggleChangelog('v1.0.11')}
+              className="w-full p-3.5 flex items-center justify-between text-left hover:bg-white/[0.03] transition"
+            >
+              <div className="flex items-center space-x-2.5">
+                <span className="font-bold text-sm text-orange-400">v1.0.11</span>
+                <span className="px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 text-[10px] font-mono">
+                  Terbaru
+                </span>
+                <span className="text-zinc-500 text-[11px] hidden sm:inline">• Streaming Robustness (IOS Client)</span>
+              </div>
+              {expandedChangelogVersion === 'v1.0.11' ? (
+                <ChevronUp className="w-4 h-4 text-zinc-400" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-zinc-500" />
+              )}
+            </button>
+            {expandedChangelogVersion === 'v1.0.11' && (
+              <div className="p-3.5 pt-0 border-t border-white/5 mt-1 text-zinc-300">
+                <ul className="list-disc list-inside space-y-1.5 leading-relaxed">
+                  <li><strong>Hasil Riset Live Streaming:</strong> client VISIONOS kena bot-check "Sign in to confirm you're not a bot" di banyak lagu (1/6 lolos), client <code>IOS</code> 20.10.4 (deviceModel iPhone16,2) lolos 18/18 lagu + CDN streaming HTTP 206.</li>
+                  <li><strong>Urutan Resolver Baru:</strong> <code>IOS</code> → <code>VISIONOS</code> → <code>ANDROID_VR</code> → <code>ANDROID</code>. Streaming jalan di IP mana pun (home, datacenter, VPN).</li>
+                  <li><strong>Catatan:</strong> client ANDROID sudah tidak mengembalikan direct URL (butuh PoToken), ANDROID_VR kena bot-check sama seperti VISIONOS.</li>
+                </ul>
+              </div>
+            )}
+          </div>
+
           {/* v1.0.10 */}
           <div className="rounded-2xl border border-white/5 bg-white/[0.01] overflow-hidden transition">
             <button
@@ -401,10 +431,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               className="w-full p-3.5 flex items-center justify-between text-left hover:bg-white/[0.03] transition"
             >
               <div className="flex items-center space-x-2.5">
-                <span className="font-bold text-sm text-orange-400">v1.0.10</span>
-                <span className="px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 text-[10px] font-mono">
-                  Terbaru
-                </span>
+                <span className="font-bold text-sm text-zinc-200">v1.0.10</span>
                 <span className="text-zinc-500 text-[11px] hidden sm:inline">• Fix CDN YouTube (SABR Workaround)</span>
               </div>
               {expandedChangelogVersion === 'v1.0.10' ? (
