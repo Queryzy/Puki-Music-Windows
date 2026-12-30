@@ -1,7 +1,33 @@
 import { YouTubeMusicService } from './YouTubeMusicService'
 
+const CPN_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+
+function randomCpn(length = 16): string {
+  let out = ''
+  for (let i = 0; i < length; i++) {
+    out += CPN_ALPHABET.charAt(Math.floor(Math.random() * CPN_ALPHABET.length))
+  }
+  return out
+}
+
+interface InnerTubeClient {
+  name: string
+  version: string
+  itags: number[]
+  /** visionOS/mobile-only context fields (1:1 NewPipeExtractor InnertubeClientRequestInfo) */
+  clientScreen?: string
+  platform?: string
+  deviceMake?: string
+  deviceModel?: string
+  osName?: string
+  osVersion?: string
+  /** true = pakai youtubei.googleapis.com + X-Goog-Api-Format-Version: 2 (non-web client) */
+  mobile?: boolean
+}
+
 export class StreamResolverService {
   private static cache = new Map<string, { url: string; timestamp: number }>()
+  private static visitorData: string | null = null
 
   private static cleanQuery(str: string): string {
     return str
@@ -21,57 +47,136 @@ export class StreamResolverService {
   }
 
   /**
-   * Tembak langsung direct stream via ANDROID_VR (pure audio itag 140 m4a) & ANDROID (itag 18)
-   * 1:1 implementasi iOS YouTubeStreamResolver & Android NewPipe
+   * UA visionOS 1:1 NewPipeExtractor v0.27.2 (YoutubeParsingHelper.getVisionOsUserAgent)
+   */
+  private static visionOsUserAgent(): string {
+    return 'com.google.visionos.youtube/1.04(RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X; US)'
+  }
+
+  /**
+   * Ambil visitorData sekali per sesi (wajib untuk client non-web / visionOS).
+   */
+  private static async getVisitorData(): Promise<string | null> {
+    if (this.visitorData) return this.visitorData
+    try {
+      const client: InnerTubeClient = {
+        name: 'VISIONOS',
+        version: '1.04',
+        itags: [],
+        clientScreen: 'WATCH',
+        platform: 'MOBILE',
+        deviceMake: 'Apple',
+        deviceModel: 'RealityDevice17,1',
+        osName: 'visionOS',
+        osVersion: '26.6.0.23O770',
+        mobile: true
+      }
+      const res = await fetch('https://youtubei.googleapis.com/youtubei/v1/visitor_id?prettyPrint=false', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': this.visionOsUserAgent(),
+          'X-Goog-Api-Format-Version': '2'
+        },
+        body: JSON.stringify({
+          context: { client: this.buildClientContext(client) },
+          request: { internalExperimentFlags: [], useSsl: true },
+          user: { lockedSafetyMode: false }
+        })
+      })
+      if (!res.ok) return null
+      const data = await res.json()
+      const vd = data?.responseContext?.visitorData || null
+      if (vd) this.visitorData = vd
+      return vd
+    } catch {
+      return null
+    }
+  }
+
+  private static buildClientContext(client: InnerTubeClient, visitorData?: string | null): Record<string, any> {
+    return {
+      clientName: client.name,
+      clientVersion: client.version,
+      ...(client.clientScreen ? { clientScreen: client.clientScreen } : {}),
+      ...(client.platform ? { platform: client.platform } : {}),
+      ...(client.deviceMake ? { deviceMake: client.deviceMake } : {}),
+      ...(client.deviceModel ? { deviceModel: client.deviceModel } : {}),
+      ...(client.osName ? { osName: client.osName } : {}),
+      ...(client.osVersion ? { osVersion: client.osVersion } : {}),
+      ...(visitorData ? { visitorData } : {}),
+      hl: 'en',
+      gl: 'US',
+      utcOffsetMinutes: 0
+    }
+  }
+
+  /**
+   * Tembak direct stream URL.
+   * Prioritas: VISIONOS (workaround SABR enforcement, 1:1 NewPipeExtractor 0.27.2) -> IOS -> ANDROID_VR -> ANDROID.
+   * URL CDN yang ditolak 403 tanpa CPN + UA matching akan ditambahkan &cpn=<nonce>.
    */
   private static async fetchInnerTubeDirect(videoId: string): Promise<string | null> {
-    const clients = [
-      {
-        name: 'IOS',
-        version: '20.10.4',
-        itags: [140, 251, 139], // Paling robust: lolos bot-check, 18/18 lagu + CDN 206
-        deviceModel: 'iPhone16,2'
-      },
+    const clients: InnerTubeClient[] = [
       {
         name: 'VISIONOS',
         version: '1.04',
-        itags: [140, 251, 139], // Workaround SABR enforcement (1:1 NewPipeExtractor 0.27.2 PR #1508)
-        deviceModel: 'RealityDevice17,1'
+        itags: [140, 251, 139],
+        clientScreen: 'WATCH',
+        platform: 'MOBILE',
+        deviceMake: 'Apple',
+        deviceModel: 'RealityDevice17,1',
+        osName: 'visionOS',
+        osVersion: '26.6.0.23O770',
+        mobile: true
+      },
+      {
+        name: 'IOS',
+        version: '20.10.4',
+        itags: [140, 251, 139],
+        deviceModel: 'iPhone16,2',
+        mobile: true
       },
       {
         name: 'ANDROID_VR',
         version: '1.60.19',
-        itags: [140, 251, 139] // Prioritas pure audio m4a 128kbps & webm
+        itags: [140, 251, 139],
+        mobile: true
       },
       {
         name: 'ANDROID',
         version: '21.03.36',
-        itags: [140, 18, 251]
+        itags: [140, 18, 251],
+        mobile: true
       }
     ]
 
+    const visitorData = await this.getVisitorData()
+
     for (const client of clients) {
       try {
+        const cpn = randomCpn(16)
         const payload = {
           context: {
-            client: {
-              clientName: client.name,
-              clientVersion: client.version,
-              ...(client.deviceModel ? { deviceModel: client.deviceModel } : {}),
-              hl: 'en',
-              gl: 'US'
-            }
+            client: this.buildClientContext(client, visitorData)
           },
           videoId,
+          cpn,
           contentCheckOk: true,
           racyCheckOk: true
         }
 
-        const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+        const isVisionOs = client.name === 'VISIONOS'
+        const endpoint = client.mobile
+          ? `https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false&t=${randomCpn(12)}&id=${videoId}`
+          : `https://www.youtube.com/youtubei/v1/player?prettyPrint=false&id=${videoId}`
+
+        const res = await fetch(endpoint, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+            'User-Agent': isVisionOs ? this.visionOsUserAgent() : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            ...(client.mobile ? { 'X-Goog-Api-Format-Version': '2' } : {})
           },
           body: JSON.stringify(payload)
         })
@@ -83,18 +188,25 @@ export class StreamResolverService {
           ...(data?.streamingData?.formats || [])
         ]
 
+        let chosenUrl: string | null = null
         for (const itag of client.itags) {
           const match = formats.find((f: any) => f.itag === itag && f.url)
           if (match?.url) {
-            return match.url
+            chosenUrl = match.url
+            break
           }
         }
-
-        // Jika itag spesifik tidak ketemu, ambil URL format apa pun yang tersedia
-        const anyUrl = formats.find((f: any) => f.url && (f.mimeType?.includes('audio') || f.mimeType?.includes('video/mp4')))
-        if (anyUrl?.url) {
-          return anyUrl.url
+        if (!chosenUrl) {
+          const anyUrl = formats.find((f: any) => f.url && (f.mimeType?.includes('audio') || f.mimeType?.includes('video/mp4')))
+          if (anyUrl?.url) chosenUrl = anyUrl.url
         }
+        if (!chosenUrl) continue
+
+        // CPN wajib ikut di query URL: tanpa ini CDN balas 403 ("Playback ditolak sistem").
+        if (!/[?&]cpn=/.test(chosenUrl)) {
+          chosenUrl += (chosenUrl.includes('?') ? '&' : '?') + 'cpn=' + cpn
+        }
+        return chosenUrl
       } catch {
         // Coba client berikutnya
       }
@@ -185,7 +297,7 @@ export class StreamResolverService {
       }
     }
 
-    // 2. Tembak stream direct via InnerTube ANDROID_VR & ANDROID
+    // 2. Tembak stream direct via InnerTube (VISIONOS -> IOS -> ANDROID_VR -> ANDROID)
     let streamUrl: string | null = null
     if (this.isYouTubeVideoId(effectiveVideoId)) {
       streamUrl = await this.fetchInnerTubeDirect(effectiveVideoId)
